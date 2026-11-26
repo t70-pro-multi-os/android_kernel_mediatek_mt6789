@@ -1140,6 +1140,55 @@ static int apparmor_socket_post_create(struct socket *sock, int family,
 	return 0;
 }
 
+/**
+ * apparmor_unix_stream_connect - record the peer labels of a unix connection
+ * @sk: the connecting socket
+ * @peer_sk: the listening socket
+ * @newsk: the new socket on the listening side
+ *
+ * SO_PEERSEC (apparmor_socket_getpeersec_stream) reports ctx->peer, which
+ * nothing set for unix sockets, so D-Bus could not tell services the label
+ * of a confined client. Cross reference the labels of both ends, as the
+ * Ubuntu kernel does.
+ */
+static int apparmor_unix_stream_connect(struct sock *sk, struct sock *peer_sk,
+					struct sock *newsk)
+{
+	struct aa_sk_ctx *sk_ctx = aa_sock(sk);
+	struct aa_sk_ctx *peer_ctx = aa_sock(peer_sk);
+	struct aa_sk_ctx *new_ctx = aa_sock(newsk);
+
+	/* newsk has no struct socket yet, so socket_post_create did not label it */
+	if (!new_ctx->label)
+		new_ctx->label = aa_get_label(peer_ctx->label);
+
+	aa_put_label(new_ctx->peer);
+	new_ctx->peer = aa_get_label(sk_ctx->label);
+	aa_put_label(sk_ctx->peer);
+	sk_ctx->peer = aa_get_label(peer_ctx->label);
+
+	return 0;
+}
+
+/**
+ * apparmor_socket_socketpair - record the peer labels of a socket pair
+ * @socka: first socket
+ * @sockb: second socket
+ */
+static int apparmor_socket_socketpair(struct socket *socka,
+				      struct socket *sockb)
+{
+	struct aa_sk_ctx *a = aa_sock(socka->sk);
+	struct aa_sk_ctx *b = aa_sock(sockb->sk);
+
+	aa_put_label(a->peer);
+	a->peer = aa_get_label(b->label);
+	aa_put_label(b->peer);
+	b->peer = aa_get_label(a->label);
+
+	return 0;
+}
+
 static int apparmor_socket_bind(struct socket *sock,
 				struct sockaddr *address, int addrlen)
 {
@@ -1469,6 +1518,8 @@ static struct security_hook_list apparmor_hooks[] __ro_after_init = {
 
 	LSM_HOOK_INIT(socket_create, apparmor_socket_create),
 	LSM_HOOK_INIT(socket_post_create, apparmor_socket_post_create),
+	LSM_HOOK_INIT(unix_stream_connect, apparmor_unix_stream_connect),
+	LSM_HOOK_INIT(socket_socketpair, apparmor_socket_socketpair),
 	LSM_HOOK_INIT(socket_bind, apparmor_socket_bind),
 	LSM_HOOK_INIT(socket_connect, apparmor_socket_connect),
 	LSM_HOOK_INIT(socket_listen, apparmor_socket_listen),
