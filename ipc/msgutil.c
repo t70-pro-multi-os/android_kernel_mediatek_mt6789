@@ -8,6 +8,7 @@
 #include <linux/init.h>
 #include <linux/security.h>
 #include <linux/slab.h>
+#include <linux/export.h>
 #include <linux/ipc.h>
 #include <linux/msg.h>
 #include <linux/ipc_namespace.h>
@@ -33,6 +34,9 @@ struct ipc_namespace init_ipc_ns = {
 	.ns.ops = &ipcns_operations,
 #endif
 };
+#ifdef CONFIG_IPC_NS
+EXPORT_SYMBOL_GPL(init_ipc_ns);
+#endif
 
 struct msg_msgseg {
 	struct msg_msgseg *next;

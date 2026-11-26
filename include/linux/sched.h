@@ -1191,10 +1191,6 @@ struct task_struct {
 
 	struct nameidata		*nameidata;
 
-#ifdef CONFIG_SYSVIPC
-	struct sysv_sem			sysvsem;
-	struct sysv_shm			sysvshm;
-#endif
 #ifdef CONFIG_DETECT_HUNG_TASK
 	unsigned long			last_switch_count;
 	unsigned long			last_switch_time;
@@ -1655,9 +1651,16 @@ struct task_struct {
 	struct callback_head		l1d_flush_kill;
 #endif
 	ANDROID_KABI_RESERVE(1);
+#ifdef CONFIG_SYSVIPC
+	/* Keep the Android GKI task_struct layout when enabling SysV IPC. */
+	ANDROID_KABI_USE(2, struct sysv_sem sysvsem);
+	ANDROID_KABI_USE(3, struct list_head *sysvshm_next);
+	ANDROID_KABI_USE(4, struct list_head *sysvshm_prev);
+#else
 	ANDROID_KABI_RESERVE(2);
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
+#endif
 	ANDROID_KABI_RESERVE(5);
 	ANDROID_KABI_RESERVE(6);
 	ANDROID_KABI_RESERVE(7);
@@ -1693,6 +1696,17 @@ struct task_struct {
 	 * Do not put anything below here!
 	 */
 };
+
+#ifdef CONFIG_SYSVIPC
+static inline struct list_head *task_shm_clist(struct task_struct *task)
+{
+	/* The two list links occupy distinct eight-byte GKI ABI slots. */
+	static_assert(sizeof(struct sysv_shm) == 2 * sizeof(void *));
+	static_assert(offsetof(struct task_struct, sysvshm_prev) ==
+		      offsetof(struct task_struct, sysvshm_next) + sizeof(void *));
+	return &((struct sysv_shm *)&task->sysvshm_next)->shm_clist;
+}
+#endif
 
 #ifdef CONFIG_SCHED_PROXY_EXEC
 DECLARE_STATIC_KEY_FALSE(__sched_proxy_exec);
