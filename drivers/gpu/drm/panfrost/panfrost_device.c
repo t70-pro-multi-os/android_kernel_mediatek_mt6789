@@ -124,6 +124,17 @@ static void panfrost_regulator_fini(struct panfrost_device *pfdev)
 	regulator_bulk_disable(pfdev->comp->num_supplies, pfdev->regulators);
 }
 
+/*
+ * With GPU_PM_SUPPLIES_FIRST the driver enables the supplies itself before the
+ * power domains and disables them after the domains are released. OPP, when
+ * the device has a table, still sets the voltages through its own handle on
+ * the same regulators; GPU_PM_VREG_OFF then only drops OPP's handle.
+ */
+static bool panfrost_supplies_first(struct panfrost_device *pfdev)
+{
+	return pfdev->comp->pm_features & BIT(GPU_PM_SUPPLIES_FIRST);
+}
+
 static void panfrost_pm_domain_fini(struct panfrost_device *pfdev)
 {
 	int i;
@@ -209,9 +220,15 @@ int panfrost_device_init(struct panfrost_device *pfdev)
 
 	spin_lock_init(&pfdev->cycle_counter.lock);
 
+	if (panfrost_supplies_first(pfdev)) {
+		err = panfrost_regulator_init(pfdev);
+		if (err)
+			return err;
+	}
+
 	err = panfrost_pm_domain_init(pfdev);
 	if (err)
-		return err;
+		goto out_supplies;
 
 	err = panfrost_reset_init(pfdev);
 	if (err) {
@@ -233,7 +250,8 @@ int panfrost_device_init(struct panfrost_device *pfdev)
 	}
 
 	/* OPP will handle regulators */
-	if (!pfdev->pfdevfreq.opp_of_table_added) {
+	if (!pfdev->pfdevfreq.opp_of_table_added &&
+	    !panfrost_supplies_first(pfdev)) {
 		err = panfrost_regulator_init(pfdev);
 		if (err)
 			goto out_devfreq;
@@ -269,7 +287,8 @@ out_mmu:
 out_gpu:
 	panfrost_gpu_fini(pfdev);
 out_regulator:
-	panfrost_regulator_fini(pfdev);
+	if (!panfrost_supplies_first(pfdev))
+		panfrost_regulator_fini(pfdev);
 out_devfreq:
 	panfrost_devfreq_fini(pfdev);
 out_clk:
@@ -278,6 +297,9 @@ out_reset:
 	panfrost_reset_fini(pfdev);
 out_pm_domain:
 	panfrost_pm_domain_fini(pfdev);
+out_supplies:
+	if (panfrost_supplies_first(pfdev))
+		panfrost_regulator_fini(pfdev);
 	return err;
 }
 
@@ -288,10 +310,13 @@ void panfrost_device_fini(struct panfrost_device *pfdev)
 	panfrost_mmu_fini(pfdev);
 	panfrost_gpu_fini(pfdev);
 	panfrost_devfreq_fini(pfdev);
-	panfrost_regulator_fini(pfdev);
+	if (!panfrost_supplies_first(pfdev))
+		panfrost_regulator_fini(pfdev);
 	panfrost_clk_fini(pfdev);
 	panfrost_reset_fini(pfdev);
 	panfrost_pm_domain_fini(pfdev);
+	if (panfrost_supplies_first(pfdev))
+		panfrost_regulator_fini(pfdev);
 }
 
 #define PANFROST_EXCEPTION(id) \

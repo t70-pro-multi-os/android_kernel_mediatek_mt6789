@@ -38,11 +38,15 @@ enum panfrost_drv_comp_bits {
  * @GPU_PM_VREG_OFF: Allow turning off regulators during system suspend
  * @GPU_PM_RT: Allow disabling clocks and asserting the reset control during
  *  system runtime suspend
+ * @GPU_PM_SUPPLIES_FIRST: Enable the supplies before the power domains and
+ *  keep them enabled while the driver is bound, for power domains whose
+ *  provider does not switch the GPU's supplies itself
  */
 enum panfrost_gpu_pm {
 	GPU_PM_CLK_DIS,
 	GPU_PM_VREG_OFF,
-	GPU_PM_RT
+	GPU_PM_RT,
+	GPU_PM_SUPPLIES_FIRST,
 };
 
 /**
