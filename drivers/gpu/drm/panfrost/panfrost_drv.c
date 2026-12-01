@@ -753,6 +753,24 @@ static const char * const mediatek_pm_domains[] = { "core0", "core1", "core2",
  * coupled regulators instead.
  */
 static const char * const legacy_supplies[] = { "mali", "sram", NULL };
+/*
+ * MT6789 (Mali-G57 MC2, GPU_ID 0x9093) on MediaTek's vendor SPM driver, as in
+ * the Teclast T70 Pro's GKI kernel: its MFG domains switch no supply, so the
+ * driver enables them first (GPU_PM_SUPPLIES_FIRST). Without a regulator
+ * coupler for vgpu and vsram_gpu it holds both rails and runs no devfreq: the
+ * clocks and voltages stay as set before the probe. The BG3D clock gate is in
+ * MFG_TOP, which loses its state when the MFG domains go off with the GPU;
+ * GPU_PM_RT closes the gate before runtime suspend and opens it after resume.
+ */
+static const struct panfrost_compatible mediatek_mt6789_data = {
+	.num_supplies = ARRAY_SIZE(legacy_supplies) - 1,
+	.supply_names = legacy_supplies,
+	.num_pm_domains = 2,
+	.pm_domain_names = mediatek_pm_domains,
+	.pm_features = BIT(GPU_PM_RT) | BIT(GPU_PM_SUPPLIES_FIRST),
+	.gpu_quirks = BIT(GPU_QUIRK_FORCE_AARCH64_PGTABLE),
+};
+
 static const struct panfrost_compatible mediatek_mt8183_data = {
 	.num_supplies = ARRAY_SIZE(legacy_supplies) - 1,
 	.supply_names = legacy_supplies,
@@ -820,6 +838,7 @@ static const struct of_device_id dt_match[] = {
 	{ .compatible = "arm,mali-t880", .data = &default_data, },
 	{ .compatible = "arm,mali-bifrost", .data = &default_data, },
 	{ .compatible = "arm,mali-valhall-jm", .data = &default_data, },
+	{ .compatible = "mediatek,mt6789-mali", .data = &mediatek_mt6789_data },
 	{ .compatible = "mediatek,mt8183-mali", .data = &mediatek_mt8183_data },
 	{ .compatible = "mediatek,mt8183b-mali", .data = &mediatek_mt8183_b_data },
 	{ .compatible = "mediatek,mt8186-mali", .data = &mediatek_mt8186_data },
