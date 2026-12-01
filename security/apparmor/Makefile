@@ -27,15 +27,26 @@ clean-files := capability_names.h rlim_names.h net_names.h
 #    #define AF_INET		2	/* Internet IP Protocol 	*/
 # to
 #    #define AA_SFS_AF_MASK "local inet"
+# T70 Pro: the names are lower-cased with awk and tr, not GNU sed's \L.
+# The Kleaf build's hermetic sed (toybox) has no \L and wrote "\L\1" as an
+# "L" before the upper-case name: capability_names, the AppArmor features
+# (caps/mask "LCHOWN LDAC_OVERRIDE ...", network af names, rlimits) and the
+# audit messages were all wrong, apparmor_parser warned for every profile
+# ("feature capability audit_control:30 does not equal expected ...") and
+# its policy cache never matched, so every boot compiled all profiles again.
+aa_lower_quoted = awk -F'"' 'BEGIN { OFS = "\"" } { $$2 = tolower($$2); print }'
+aa_lower = tr 'A-Z' 'a-z'
+
 quiet_cmd_make-af = GEN     $@
 cmd_make-af = echo "static const char *address_family_names[] = {" > $@ ;\
-	sed $< >>$@ -r -n -e "/AF_MAX/d" -e "/AF_LOCAL/d" -e "/AF_ROUTE/d" -e \
-	 's/^\#define[ \t]+AF_([A-Z0-9_]+)[ \t]+([0-9]+)(.*)/[\2] = "\L\1",/p';\
+	sed $< -r -n -e "/AF_MAX/d" -e "/AF_LOCAL/d" -e "/AF_ROUTE/d" -e \
+	 's/^\#define[ \t]+AF_([A-Z0-9_]+)[ \t]+([0-9]+)(.*)/[\2] = "\1",/p' | \
+	 $(aa_lower_quoted) >> $@ ;\
 	echo "};" >> $@ ;\
 	printf '%s' '\#define AA_SFS_AF_MASK "' >> $@ ;\
 	sed -r -n -e "/AF_MAX/d" -e "/AF_LOCAL/d" -e "/AF_ROUTE/d" -e \
-	 's/^\#define[ \t]+AF_([A-Z0-9_]+)[ \t]+([0-9]+)(.*)/\L\1/p'\
-	 $< | tr '\n' ' ' | sed -e 's/ $$/"\n/' >> $@
+	 's/^\#define[ \t]+AF_([A-Z0-9_]+)[ \t]+([0-9]+)(.*)/\1/p'\
+	 $< | $(aa_lower) | tr '\n' ' ' | sed -e 's/ $$/"\n/' >> $@
 
 # Build a lower case string table of sock type names
 # Transform lines from
@@ -44,8 +55,9 @@ cmd_make-af = echo "static const char *address_family_names[] = {" > $@ ;\
 #    [1] = "stream",
 quiet_cmd_make-sock = GEN     $@
 cmd_make-sock = echo "static const char *sock_type_names[] = {" >> $@ ;\
-	sed $^ >>$@ -r -n \
-	-e 's/^\tSOCK_([A-Z0-9_]+)[\t]+=[ \t]+([0-9]+)(.*)/[\2] = "\L\1",/p';\
+	sed $^ -r -n \
+	-e 's/^\tSOCK_([A-Z0-9_]+)[\t]+=[ \t]+([0-9]+)(.*)/[\2] = "\1",/p' | \
+	$(aa_lower_quoted) >> $@ ;\
 	echo "};" >> $@
 
 # Build a lower case string table of capability names
@@ -55,13 +67,14 @@ cmd_make-sock = echo "static const char *sock_type_names[] = {" >> $@ ;\
 #    [1] = "dac_override",
 quiet_cmd_make-caps = GEN     $@
 cmd_make-caps = echo "static const char *const capability_names[] = {" > $@ ;\
-	sed $< >>$@ -r -n -e '/CAP_FS_MASK/d' \
-	-e 's/^\#define[ \t]+CAP_([A-Z0-9_]+)[ \t]+([0-9]+)/[\2] = "\L\1",/p';\
+	sed $< -r -n -e '/CAP_FS_MASK/d' \
+	-e 's/^\#define[ \t]+CAP_([A-Z0-9_]+)[ \t]+([0-9]+)/[\2] = "\1",/p' | \
+	$(aa_lower_quoted) >> $@ ;\
 	echo "};" >> $@ ;\
 	printf '%s' '\#define AA_SFS_CAPS_MASK "' >> $@ ;\
 	sed $< -r -n -e '/CAP_FS_MASK/d' \
-	    -e 's/^\#define[ \t]+CAP_([A-Z0-9_]+)[ \t]+([0-9]+)/\L\1/p' | \
-	     tr '\n' ' ' | sed -e 's/ $$/"\n/' >> $@
+	    -e 's/^\#define[ \t]+CAP_([A-Z0-9_]+)[ \t]+([0-9]+)/\1/p' | \
+	     $(aa_lower) | tr '\n' ' ' | sed -e 's/ $$/"\n/' >> $@
 
 
 # Build a lower case string table of rlimit names.
@@ -88,15 +101,16 @@ cmd_make-caps = echo "static const char *const capability_names[] = {" > $@ ;\
 quiet_cmd_make-rlim = GEN     $@
 cmd_make-rlim = echo "static const char *const rlim_names[RLIM_NLIMITS] = {" \
 	> $@ ;\
-	sed $< >> $@ -r -n \
-	    -e 's/^\# ?define[ \t]+(RLIMIT_([A-Z0-9_]+)).*/[\1] = "\L\2",/p';\
+	sed $< -r -n \
+	    -e 's/^\# ?define[ \t]+(RLIMIT_([A-Z0-9_]+)).*/[\1] = "\2",/p' | \
+	    $(aa_lower_quoted) >> $@ ;\
 	echo "};" >> $@ ;\
 	echo "static const int rlim_map[RLIM_NLIMITS] = {" >> $@ ;\
 	sed -r -n "s/^\# ?define[ \t]+(RLIMIT_[A-Z0-9_]+).*/\1,/p" $< >> $@ ;\
 	echo "};" >> $@ ; \
 	printf '%s' '\#define AA_SFS_RLIMIT_MASK "' >> $@ ;\
-	sed -r -n 's/^\# ?define[ \t]+RLIMIT_([A-Z0-9_]+).*/\L\1/p' $< | \
-	    tr '\n' ' ' | sed -e 's/ $$/"\n/' >> $@
+	sed -r -n 's/^\# ?define[ \t]+RLIMIT_([A-Z0-9_]+).*/\1/p' $< | \
+	    $(aa_lower) | tr '\n' ' ' | sed -e 's/ $$/"\n/' >> $@
 
 $(obj)/capability.o : $(obj)/capability_names.h
 $(obj)/net.o : $(obj)/net_names.h
