@@ -936,6 +936,25 @@ static void __init ramoops_register_dummy(void)
 	if (!mem_size)
 		return;
 
+	/*
+	 * T70 Pro: the bootloader (MediaTek LK) puts ramoops.mem_address and
+	 * friends on the command line for a region its kedump step refills
+	 * from the expdb partition at every boot, so nothing this kernel
+	 * records there survives a restart. A "ramoops" node in the device
+	 * tree, a region of the board's own, takes precedence over the
+	 * module parameters.
+	 */
+	{
+		struct device_node *np = of_find_compatible_node(NULL, NULL, "ramoops");
+		bool dt = np && of_device_is_available(np);
+
+		of_node_put(np);
+		if (dt) {
+			pr_info("device tree region in use, module parameters ignored\n");
+			return;
+		}
+	}
+
 	pr_info("using module parameters\n");
 
 	memset(&pdata, 0, sizeof(pdata));
